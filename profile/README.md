@@ -19,6 +19,11 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=flow-OverStack_AnswerService&metric=coverage)](https://sonarcloud.io/summary/new_code?id=flow-OverStack_AnswerService)
 [![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=flow-OverStack_AnswerService&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=flow-OverStack_AnswerService)
 
+**NotificationService**
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=flow-OverStack_NotificationService&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=flow-OverStack_NotificationService)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=flow-OverStack_NotificationService&metric=coverage)](https://sonarcloud.io/summary/new_code?id=flow-OverStack_NotificationService)
+[![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=flow-OverStack_NotificationService&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=flow-OverStack_NotificationService)
+
 ---
 
 ## Table of Contents
@@ -38,7 +43,7 @@
 
 ## Overview
 
-The platform is split into focused microservices, each owning its data and business logic, plus a federated gateway that exposes a single GraphQL endpoint. Services communicate synchronously over **gRPC** for direct queries and asynchronously over **Kafka + MassTransit** (with the **Outbox pattern**) for reliable, exactly-once event delivery. **Keycloak** provides OAuth2 / OIDC authentication and role management, and **Redis** is used as a caching layer across services.
+The platform is split into focused microservices, each owning its data and business logic, plus a federated gateway that exposes a single GraphQL endpoint. Services communicate synchronously over **gRPC** for direct queries and asynchronously over **Kafka + MassTransit** (with the **Outbox pattern**) for reliable, exactly-once event delivery. **NotificationService** consumes these domain events and pushes real-time notifications to clients over **SignalR**. **Keycloak** provides OAuth2 / OIDC authentication and role management, and **Redis** is used as a caching layer across services.
 
 Full system design on Miro: [Application Structure Board](https://miro.com/app/board/uXjVLx6YYx4=/?share_link_id=993967197754).
 
@@ -51,6 +56,7 @@ Full system design on Miro: [Application Structure Board](https://miro.com/app/b
 | **UserService** | User accounts, authentication, roles and identity management via Keycloak. | .NET 10, REST, GraphQL, gRPC | [UserService](https://github.com/flow-OverStack/UserService) |
 | **QuestionService** | Questions, tags, views and votes; creation, editing, retrieval and moderation. | .NET 10, REST, GraphQL, gRPC | [QuestionService](https://github.com/flow-OverStack/QuestionService) |
 | **AnswerService** | Answers to questions: creation, editing, deletion, acceptance and voting. | .NET 10, REST, GraphQL, gRPC clients | [AnswerService](https://github.com/flow-OverStack/AnswerService) |
+| **NotificationService** | Consumes domain events (votes, answers, comments, …) from the other services and delivers real-time notifications, plus notification history. | .NET 10, REST, SignalR | [NotificationService](https://github.com/flow-OverStack/NotificationService) |
 | **Apollo Gateway** | Unified GraphQL API gateway; composes subgraph schemas into one federated supergraph. | Node.js, TypeScript, Apollo Federation v2 | [ApolloGateway](https://github.com/flow-OverStack/ApolloGateway) |
 
 ---
@@ -60,6 +66,7 @@ Full system design on Miro: [Application Structure Board](https://miro.com/app/b
 ```mermaid
 flowchart LR
     Client[Web Client / React] --> GW[Apollo Federation v2 Gateway]
+    Client <-->|SignalR| NS[NotificationService]
 
     GW --> US[UserService]
     GW --> QS[QuestionService]
@@ -68,10 +75,15 @@ flowchart LR
     US <--> KC[Keycloak\nOAuth2 / OIDC]
     QS -.->|JWT validation| KC
     AS -.->|JWT validation| KC
+    NS -.->|JWT validation| KC
 
     US <-->|Kafka + MassTransit\nOutbox pattern| QS
     QS <-->|Kafka + MassTransit\nOutbox pattern| AS
     US <-->|Kafka + MassTransit\nOutbox pattern| AS
+
+    US -->|Kafka events| NS
+    QS -->|Kafka events| NS
+    AS -->|Kafka events| NS
 
     AS -->|gRPC| US
     AS -->|gRPC| QS
@@ -80,10 +92,12 @@ flowchart LR
     US --> PG[(PostgreSQL)]
     QS --> PG2[(PostgreSQL)]
     AS --> PG3[(PostgreSQL)]
+    NS --> PG4[(PostgreSQL)]
 
     US --> RD[(Redis)]
     QS --> RD2[(Redis)]
     AS --> RD3[(Redis)]
+    NS --> RD4[(Redis)]
 ```
 
 Each service is built around **Clean Architecture** with four layers — **Domain**, **Application**, **Infrastructure**, and **Presentation** — allowing independent deployment and clear separation of concerns.
@@ -106,6 +120,7 @@ Each service is built around **Clean Architecture** with four layers — **Domai
 - **REST** (ASP.NET Core + Swagger)
 - **GraphQL** (Hot Chocolate) with pagination, filtering and sorting
 - **gRPC** — high-performance inter-service RPC
+- **SignalR** — real-time notification push (NotificationService)
 - **Apollo Federation v2** — unified supergraph
 
 **Auth**
@@ -201,7 +216,21 @@ This spins up the whole platform locally with Docker. Services must be started *
    docker-compose -p answerservice -f docker-compose.yaml up -d
    ```
 
-### 4. Apollo Gateway
+### 4. NotificationService
+
+1. Copy [`docker-compose.yaml`](https://github.com/flow-OverStack/NotificationService/blob/master/docker-compose.yaml) and (if needed) [`logstash.conf`](https://github.com/flow-OverStack/NotificationService/blob/master/logstash.conf) into a directory.
+2. Create a `.env` file:
+   ```env
+   NOTIFICATION_DB_PASSWORD=db_password
+   REDIS_PASSWORD=redis_password
+   ```
+3. Apply migrations (same Option A / Option B approach as above, for the `notification-service` container).
+4. Start the service:
+   ```bash
+   docker-compose -p notificationservice -f docker-compose.yaml up -d
+   ```
+
+### 5. Apollo Gateway
 
 1. Clone the repo and install dependencies:
    ```bash
@@ -229,9 +258,10 @@ Each service can also be run directly from source. See the per-service "Getting 
 - [UserService — developer setup](https://github.com/flow-OverStack/UserService#getting-started-for-developers)
 - [QuestionService — developer setup](https://github.com/flow-OverStack/QuestionService#getting-started-for-developers)
 - [AnswerService — developer setup](https://github.com/flow-OverStack/AnswerService#getting-started-for-developers)
+- [NotificationService — developer setup](https://github.com/flow-OverStack/NotificationService#getting-started-for-developers)
 - [Apollo Gateway — getting started](https://github.com/flow-OverStack/ApolloGateway#getting-started)
 
-Typical flow: start UserService first (it brings up the shared infrastructure), then QuestionService, then AnswerService, then the gateway.
+Typical flow: start UserService first (it brings up the shared infrastructure), then QuestionService, then AnswerService, then NotificationService, then the gateway.
 
 ```bash
 cd <Service>.Api
@@ -249,7 +279,10 @@ Default local endpoints:
 | **UserService** | https://localhost:7163/swagger/v1/swagger.json | https://localhost:7163/graphql | https://localhost:7163 · http://localhost:5044 |
 | **QuestionService** | https://localhost:7067/swagger/v1/swagger.json | https://localhost:7067/graphql | — |
 | **AnswerService** | https://localhost:7216/swagger/v1/swagger.json | https://localhost:7216/graphql | — |
+| **NotificationService** | https://localhost:7233/swagger/v1/swagger.json | — | — |
 | **Apollo Gateway** | — | http://localhost:5000/graphql | — |
+
+NotificationService's SignalR hub is at `https://localhost:7233/hubs/notifications`.
 
 Clients should target the **Apollo Gateway** endpoint, which federates the individual subgraphs.
 
