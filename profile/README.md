@@ -141,7 +141,7 @@ Each service is built around **Clean Architecture** with four layers — **Domai
 
 **Quality & CI/CD**
 - **xUnit & Coverlet** — unit and functional tests (~90% coverage)
-- **SonarQube / SonarCloud & Qodana** — static analysis and coverage
+- **SonarQube / SonarCloud** — static analysis and coverage
 - **Docker** and **GitHub Actions** — containerization and CI/CD
 
 ---
