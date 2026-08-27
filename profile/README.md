@@ -29,10 +29,10 @@
 ## Table of Contents
 
 - [Overview](#overview)
+- [🚀 Quick Start a ready-made API](#-quick-start-a-ready-made-api)
 - [Services](#services)
 - [Architecture](#architecture)
 - [Tech Stack](#tech-stack)
-- [🚀 Quick Start a ready-made API](#-quick-start-a-ready-made-api)
 - [Development](#development)
 - [API Endpoints](#api-endpoints)
 - [Testing](#testing)
@@ -46,6 +46,23 @@
 The platform is split into focused microservices, each owning its data and business logic, plus a federated gateway that exposes a single GraphQL endpoint. Services communicate synchronously over **gRPC** for direct queries and asynchronously over **Kafka + MassTransit** (with the **Outbox pattern**) for reliable, exactly-once event delivery. **NotificationService** consumes these domain events and pushes real-time notifications to clients over **SignalR**. **Keycloak** provides OAuth2 / OIDC authentication and role management, and **Redis** is used as a caching layer across services.
 
 Full system design on Miro: [Application Structure Board](https://miro.com/app/board/uXjVLx6YYx4=/?share_link_id=993967197754).
+
+---
+
+## 🚀 Quick Start a ready-made API
+
+The entire platform - all five services plus Keycloak, Kafka, Postgres, Redis and the
+observability stack - comes up with one command via
+[flow-OverStack/Setup](https://github.com/flow-OverStack/Setup), pre-seeded with mock data:
+
+```bash
+git clone --recurse-submodules --shallow-submodules https://github.com/flow-OverStack/Setup.git
+cd Setup
+./setup.sh
+```
+
+The [Setup README](https://github.com/flow-OverStack/Setup#readme) covers prerequisites,
+flags (`--lite`, `--reseed`, `--migrate`, `--reset`), teardown, and the published endpoints.
 
 ---
 
@@ -146,111 +163,6 @@ Each service is built around **Clean Architecture** with four layers — **Domai
 
 ---
 
-## 🚀 Quick Start a ready-made API
-
-This spins up the whole platform locally with Docker. Services must be started **in order**, because each one depends on the common infrastructure (Kafka, Keycloak, etc.) brought up by UserService and on the services before it.
-
-### Prerequisites
-
-- [Docker Desktop](https://www.docker.com/)
-- [Node.js and npm](https://nodejs.org/) and the [Rover CLI](https://www.apollographql.com/docs/rover/getting-started) (for the gateway)
-
-### 1. UserService (starts common infrastructure)
-
-1. Copy [`docker-compose.yml`](https://github.com/flow-OverStack/UserService/blob/master/docker-compose.yml) and [`docker-compose.common.yml`](https://github.com/flow-OverStack/UserService/blob/master/docker-compose.common.yml) into one directory.
-2. Copy (and reconfigure if needed) [`logstash.conf`](https://github.com/flow-OverStack/UserService/blob/master/logstash.conf) and [`prometheus.yml`](https://github.com/flow-OverStack/UserService/blob/master/prometheus.yml) into the same directory.
-3. Create a `.env` file:
-   ```env
-   USERS_DB_PASSWORD=db_password
-   PGADMIN_EMAIL=pg_email@email.com
-   PGADMIN_PASSWORD=pg_password
-   KC_BOOTSTRAP_ADMIN_USERNAME=kc_admin_username
-   KC_BOOTSTRAP_ADMIN_PASSWORD=kc_admin_password
-   KC_DB_USERNAME=kc_username
-   KC_DB_PASSWORD=kc_password
-   KC_ADMIN_TOKEN=kc_token
-   GF_SECURITY_ADMIN_USER=gf_user
-   GF_SECURITY_ADMIN_PASSWORD=gf_password
-   REDIS_PASSWORD=redis_password
-   ```
-4. Apply EF Core migrations on first run (or after updating migrations):
-
-   **Option A — Automatic ✅ Recommended for Quick Start**
-   Temporarily add `ASPNETCORE_ENVIRONMENT: Development` to the `user-service` environment in `docker-compose.yml`; migrations are applied automatically on startup.
-   > ⚠️ After the first run, remove `ASPNETCORE_ENVIRONMENT: Development` and restart the container.
-
-   **Option B — Manual SQL script (Production)**
-   Generate a SQL script with `dotnet ef migrations script` and apply it to the database manually ([production approach](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying?tabs=dotnet-core-cli#sql-scripts)).
-5. Start the services:
-   ```bash
-   docker-compose -p flowoverstack -f docker-compose.common.yml up -d
-   docker-compose -p userservice -f docker-compose.yml up -d
-   ```
-6. Configure Keycloak with the provided [configuration](https://docs.google.com/document/d/1LTFL4mZwN1-Y8lZyZLealjHX2HKZkry9yW52EQIAQcg/edit?usp=sharing), pass the admin token into `.env`, and restart the `user-service` container.
-
-### 2. QuestionService
-
-1. Copy [`docker-compose.yml`](https://github.com/flow-OverStack/QuestionService/blob/master/docker-compose.yml) and (if needed) [`logstash.conf`](https://github.com/flow-OverStack/QuestionService/blob/master/logstash.conf) into a directory.
-2. Create a `.env` file:
-   ```env
-   QUESTION_DB_PASSWORD=db_password
-   REDIS_PASSWORD=redis_password
-   ```
-3. Apply migrations (same Option A / Option B approach as above, for the `question-service` container).
-4. Start the service:
-   ```bash
-   docker-compose -p questionservice -f docker-compose.yml up -d
-   ```
-
-### 3. AnswerService
-
-1. Copy [`docker-compose.yaml`](https://github.com/flow-OverStack/AnswerService/blob/master/docker-compose.yaml) and (if needed) [`logstash.conf`](https://github.com/flow-OverStack/AnswerService/blob/master/logstash.conf) into a directory.
-2. Create a `.env` file:
-   ```env
-   ANSWER_DB_PASSWORD=db_password
-   REDIS_PASSWORD=redis_password
-   ```
-3. Apply migrations (same Option A / Option B approach as above, for the `answer-service` container).
-4. Start the service:
-   ```bash
-   docker-compose -p answerservice -f docker-compose.yaml up -d
-   ```
-
-### 4. NotificationService
-
-1. Copy [`docker-compose.yaml`](https://github.com/flow-OverStack/NotificationService/blob/master/docker-compose.yaml) and (if needed) [`logstash.conf`](https://github.com/flow-OverStack/NotificationService/blob/master/logstash.conf) into a directory.
-2. Create a `.env` file:
-   ```env
-   NOTIFICATION_DB_PASSWORD=db_password
-   REDIS_PASSWORD=redis_password
-   ```
-3. Apply migrations (same Option A / Option B approach as above, for the `notification-service` container).
-4. Start the service:
-   ```bash
-   docker-compose -p notificationservice -f docker-compose.yaml up -d
-   ```
-
-### 5. Apollo Gateway
-
-1. Clone the repo and install dependencies:
-   ```bash
-   npm install
-   ```
-2. Configure the URLs of the federated services in `supergraph.yaml`.
-3. Accept the Federation 2 ELV2 license and compose the supergraph:
-   ```bash
-   export APOLLO_ELV2_LICENSE=accept
-   rover supergraph compose --config supergraph.yaml > supergraph.graphql
-   ```
-4. Start the gateway:
-   ```bash
-   npm start
-   ```
-
-The unified GraphQL endpoint is then available at **http://localhost:5000/graphql**.
-
----
-
 ## Development
 
 Each service can also be run directly from source. See the per-service "Getting Started for developers" sections for `appsettings.json` / .NET User Secrets configuration (connection strings, Redis, Keycloak, gRPC hosts):
@@ -272,15 +184,19 @@ dotnet run
 
 ## API Endpoints
 
-Default local endpoints:
+Default endpoints when running from source with `dotnet run` (HTTPS):
 
 | Service | REST API & Swagger | GraphQL | gRPC |
 |---------|--------------------|---------|------|
 | **UserService** | https://localhost:7163/swagger/v1/swagger.json | https://localhost:7163/graphql | https://localhost:7163 · http://localhost:5044 |
-| **QuestionService** | https://localhost:7067/swagger/v1/swagger.json | https://localhost:7067/graphql | — |
+| **QuestionService** | https://localhost:7067/swagger/v1/swagger.json | https://localhost:7067/graphql | https://localhost:7067 · http://localhost:5170 |
 | **AnswerService** | https://localhost:7216/swagger/v1/swagger.json | https://localhost:7216/graphql | — |
 | **NotificationService** | https://localhost:7233/swagger/v1/swagger.json | — | — |
 | **Apollo Gateway** | — | http://localhost:5000/graphql | — |
+
+Via [Quick Start](#-quick-start-a-ready-made-api), the Docker containers instead publish HTTP
+on 8085 (UserService), 8087 (QuestionService), 8089 (AnswerService), and 8091
+(NotificationService).
 
 NotificationService's SignalR hub is at `https://localhost:7233/hubs/notifications`.
 
